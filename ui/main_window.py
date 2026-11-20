@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QMessageBox,
     QStackedWidget,
-    QTextBrowser,
+    QTextBrowser
 )
 
 from PySide6.QtGui import (
@@ -22,8 +22,10 @@ from PySide6.QtGui import (
     QKeySequence
 )
 
-from PySide6.QtPdf import QPdfDocument
-from PySide6.QtPdfWidgets import QPdfView
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtCore import QUrl, QProcess, QTemporaryDir
+
 
 
 
@@ -39,6 +41,8 @@ class MainWindow(QMainWindow):
         self.workspace_path = None
 
         self.opened_files = dict()
+
+        self.libre_office_path = Path("C:/Program Files/LibreOffice/program/soffice.exe")
 
         # вызываются методы настройки, которые ниже в этом классе. нужны чтобы разделить логику, а не делать огромный конструктор
         self._setup_window()
@@ -116,6 +120,10 @@ class MainWindow(QMainWindow):
         self.right_panel_tab_widget.setTabsClosable(True)
         self.right_panel_tab_widget.tabCloseRequested.connect(self._close_tab)
 
+        self.right_layout.setContentsMargins(0, 0, 0, 0)
+        self.right_layout.setSpacing(0)
+
+
 
 
 
@@ -155,10 +163,8 @@ class MainWindow(QMainWindow):
             self._set_markdown_mode(file_path)
         elif suffix == ".pdf" and self.opened_files.get(file_path) is None:
             self._set_pdf_mode(file_path)
-        # elif suffix == ".docx" and self.opened_files.get(file_path) is None:
-        #     self._set_docx_mode(file_path)
-        # elif suffix == ".odt" and self.opened_files.get(file_path) is None:
-        #     self._set_odt_mode(file_path)
+        elif (suffix == ".docx" or suffix == ".odt") and self.opened_files.get(file_path) is None:
+            self._set_office_document_mode(file_path)
         elif self.opened_files.get(file_path) is not None:
             self.right_panel_tab_widget.setCurrentWidget(self.opened_files[file_path]["page"])
 
@@ -279,6 +285,9 @@ class MainWindow(QMainWindow):
         file_view_layout = QVBoxLayout()
         file_view_page.setLayout(file_view_layout)
 
+        file_view_layout.setContentsMargins(0, 0, 0, 0)
+        file_view_layout.setSpacing(0)
+
         mode_change = QWidget()
         mode_change_layout = QHBoxLayout()
         mode_change.setLayout(mode_change_layout)
@@ -304,7 +313,8 @@ class MainWindow(QMainWindow):
 
         self.right_panel_tab_widget.setCurrentWidget(file_view_page)
         self.right_panel_tab_widget.setStyleSheet("background-color: white")
-        self.opened_files[file_path] = {"page": file_view_page, "type": "markdown", "editor": text_edit_mode, "modified": False}
+        self.opened_files[file_path] = {"page": file_view_page, "type": "markdown", "editor": text_edit_mode,
+                                        "modified": False, "temp_dir": None, "process": None}
 
         text_edit_mode.textChanged.connect(self._mark_file_modified)
 
@@ -324,25 +334,34 @@ class MainWindow(QMainWindow):
 
         file_view_layout = QVBoxLayout()
         file_view_page.setLayout(file_view_layout)
+        file_view_layout.setContentsMargins(0, 0, 0, 0)
+        file_view_layout.setSpacing(0)
 
-        file_viewer = self._create_document_wiever(file_path, file_view_page)
+        file_viewer = self._create_document_viewer(file_path, file_view_page)
+
+        self.right_panel_tab_widget.setStyleSheet("background-color: white")
 
         file_view_layout.addWidget(file_viewer)
 
         self.opened_files[file_path] = {"page": file_view_page, "type": "pdf", "editor": None,
-                                        "modified": False}
+                                        "modified": False, "temp_dir": None, "process": None}
         self.right_panel_tab_widget.setCurrentWidget(file_view_page)
 
-    '''
-    def _set_docx_mode(self, file_path):
+
+    def _set_office_document_mode(self, file_path):
         file_view_page = QWidget()
         self.right_panel_tab_widget.addTab(file_view_page, file_path.stem)
         file_view_layout = QVBoxLayout()
         file_view_page.setLayout(file_view_layout)
 
+        file_view_layout.setContentsMargins(0, 0, 0, 0)
+        file_view_layout.setSpacing(0)
+
         mode_change = QWidget()
         mode_change_layout = QHBoxLayout()
         mode_change.setLayout(mode_change_layout)
+
+        self.right_panel_tab_widget.setStyleSheet("background-color: white")
 
         view_button = QPushButton("Режим просмотра")
         edit_button = QPushButton("Режим редактирования")
@@ -352,48 +371,83 @@ class MainWindow(QMainWindow):
 
         document = QStackedWidget()
 
+        file_view_layout.addWidget(mode_change, 1)
+        file_view_layout.addWidget(document, 24)
+
+        doc_edit_mode = QLabel("Режим редактирования в разработке...")
+        doc_view_mode = QWidget()
+        doc_view_mode_layout = QVBoxLayout()
+        doc_view_mode.setLayout(doc_view_mode_layout)
+        doc_view_mode_message = QLabel("Конвертация...")
+        doc_view_mode_layout.addWidget(doc_view_mode_message)
+        temp_dir = QTemporaryDir()
+
 
         document.addWidget(doc_view_mode)
         document.addWidget(doc_edit_mode)
-        document.setCurrentWidget(doc_edit_mode)
+        document.setCurrentWidget(doc_view_mode)
 
-        self.opened_files[file_path] = {"page": file_view_page, "type": "docx", "editor": text_edit_mode,
-                                        "modified": False}
+        office = QProcess(doc_view_mode)
 
-    def _set_odt_mode(self, file_path):
-        file_view_page = QWidget()
-        self.right_panel_tab_widget.addTab(file_view_page, file_path.stem)
-        file_view_layout = QVBoxLayout()
-        file_view_page.setLayout(file_view_layout)
 
-        mode_change = QWidget()
-        mode_change_layout = QHBoxLayout()
-        mode_change.setLayout(mode_change_layout)
 
-        view_button = QPushButton("Режим просмотра")
-        edit_button = QPushButton("Режим редактирования")
+        edit_button.clicked.connect(lambda: document.setCurrentWidget(doc_edit_mode))
+        view_button.clicked.connect(lambda: document.setCurrentWidget(doc_view_mode))
 
-        mode_change_layout.addWidget(view_button)
-        mode_change_layout.addWidget(edit_button)
 
-        document = QStackedWidget()
+        self.opened_files[file_path] = {"page": file_view_page, "type": "office", "editor": None,
+                                        "modified": False, "temp_dir": temp_dir, "process": office, "view": doc_view_mode,
+                                        "view_layout": doc_view_mode_layout, "status_label": doc_view_mode_message
+                                        }
 
-        document.addWidget(doc_view_mode)
-        document.addWidget(doc_edit_mode)
-        document.setCurrentWidget(doc_edit_mode)
+        office.finished.connect(
+            lambda exit_code, exit_status: self._on_office_conversion_finished(
+                file_path,
+                exit_code,
+                exit_status
+            )
+        )
 
-        self.opened_files[file_path] = {"page": file_view_page, "type": "odt", "editor": text_edit_mode, "modified": False}
-'''
+        office.start(str(self.libre_office_path), arguments=[
+            "--headless",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+            temp_dir.path(),
+            str(file_path)
+        ])
 
-    def _create_document_wiever(self, file_path, parent):
-        if file_path.suffix.lower() == ".pdf":
-            pdf = QPdfDocument(parent)
-            pdf.load(str(file_path))
-            doc_view_mode = QPdfView()
-            doc_view_mode.setDocument(pdf)
-            doc_view_mode.setPageMode(QPdfView.PageMode.MultiPage)
-            doc_view_mode.setZoomMode(QPdfView.ZoomMode.FitToWidth)
-            return doc_view_mode
+
+    def _create_document_viewer(self, file_path, parent):
+        viewer = QWebEngineView(parent)
+
+        settings = viewer.settings()
+
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.PluginsEnabled,
+            True
+        )
+
+        settings.setAttribute(
+            QWebEngineSettings.WebAttribute.PdfViewerEnabled,
+            True,
+        )
+
+        viewer.load(QUrl.fromLocalFile(str(file_path)))
+
+        return viewer
+
+    def _on_office_conversion_finished(
+            self,
+            file_path,
+            exit_code,
+            exit_status
+    ):
+        if exit_code == 0:
+            pdf_path = Path(self.opened_files[file_path]["temp_dir"].path()) / f"{file_path.stem}.pdf"
+            self.opened_files[file_path]["view_layout"].removeWidget(self.opened_files[file_path]["status_label"])
+            self.opened_files[file_path]["view_layout"].addWidget(self._create_document_viewer(pdf_path, self.opened_files[file_path]["page"]))
+
 
 
 
