@@ -1,3 +1,5 @@
+from ui.viewers.web_viewer import WebViewer
+
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -14,17 +16,17 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QMessageBox,
     QStackedWidget,
-    QTextBrowser
+    QTextBrowser,
 )
 
 from PySide6.QtGui import (
     QShortcut,
-    QKeySequence
+    QKeySequence,
 )
 
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtCore import QUrl, QProcess, QTemporaryDir
+
 
 
 
@@ -165,6 +167,8 @@ class MainWindow(QMainWindow):
             self._set_pdf_mode(file_path)
         elif (suffix == ".docx" or suffix == ".odt") and self.opened_files.get(file_path) is None:
             self._set_office_document_mode(file_path)
+        elif (suffix in [".png", ".jpg", ".jpeg", ".bmp", ".webp"]) and self.opened_files.get(file_path) is None:
+            self._set_image_mode(file_path)
         elif self.opened_files.get(file_path) is not None:
             self.right_panel_tab_widget.setCurrentWidget(self.opened_files[file_path]["page"])
 
@@ -337,7 +341,7 @@ class MainWindow(QMainWindow):
         file_view_layout.setContentsMargins(0, 0, 0, 0)
         file_view_layout.setSpacing(0)
 
-        file_viewer = self._create_document_viewer(file_path, file_view_page)
+        file_viewer = WebViewer(file_path, file_view_page)
 
         self.right_panel_tab_widget.setStyleSheet("background-color: white")
 
@@ -353,6 +357,7 @@ class MainWindow(QMainWindow):
         self.right_panel_tab_widget.addTab(file_view_page, file_path.stem)
         file_view_layout = QVBoxLayout()
         file_view_page.setLayout(file_view_layout)
+        self.right_panel_tab_widget.setCurrentWidget(file_view_page)
 
         file_view_layout.setContentsMargins(0, 0, 0, 0)
         file_view_layout.setSpacing(0)
@@ -374,7 +379,9 @@ class MainWindow(QMainWindow):
         file_view_layout.addWidget(mode_change, 1)
         file_view_layout.addWidget(document, 24)
 
-        doc_edit_mode = QLabel("Режим редактирования в разработке...")
+        doc_edit_mode = self._create_office_editor(
+            file_view_page
+        )
         doc_view_mode = QWidget()
         doc_view_mode_layout = QVBoxLayout()
         doc_view_mode.setLayout(doc_view_mode_layout)
@@ -403,8 +410,7 @@ class MainWindow(QMainWindow):
         office.finished.connect(
             lambda exit_code, exit_status: self._on_office_conversion_finished(
                 file_path,
-                exit_code,
-                exit_status
+                exit_code
             )
         )
 
@@ -417,36 +423,48 @@ class MainWindow(QMainWindow):
             str(file_path)
         ])
 
+    def _set_image_mode(self, file_path):
+        file_view_page = QWidget()
+        self.right_panel_tab_widget.addTab(file_view_page, file_path.stem)
+        file_view_layout = QVBoxLayout()
+        file_view_page.setLayout(file_view_layout)
 
-    def _create_document_viewer(self, file_path, parent):
-        viewer = QWebEngineView(parent)
+        file_view_layout.setContentsMargins(0, 0, 0, 0)
+        file_view_layout.setSpacing(0)
 
-        settings = viewer.settings()
-
-        settings.setAttribute(
-            QWebEngineSettings.WebAttribute.PluginsEnabled,
-            True
+        image_view = WebViewer(
+            file_path,
+            file_view_page
         )
 
-        settings.setAttribute(
-            QWebEngineSettings.WebAttribute.PdfViewerEnabled,
-            True,
-        )
+        file_view_layout.addWidget(image_view)
 
-        viewer.load(QUrl.fromLocalFile(str(file_path)))
+        self.opened_files[file_path] = {
+                                            "page": file_view_page,
+                                            "type": "image",
+                                            "editor": None,
+                                            "modified": False}
 
-        return viewer
+        self.right_panel_tab_widget.setCurrentWidget(file_view_page)
 
     def _on_office_conversion_finished(
             self,
             file_path,
-            exit_code,
-            exit_status
+            exit_code
     ):
         if exit_code == 0:
             pdf_path = Path(self.opened_files[file_path]["temp_dir"].path()) / f"{file_path.stem}.pdf"
             self.opened_files[file_path]["view_layout"].removeWidget(self.opened_files[file_path]["status_label"])
-            self.opened_files[file_path]["view_layout"].addWidget(self._create_document_viewer(pdf_path, self.opened_files[file_path]["page"]))
+            self.opened_files[file_path]["view_layout"].addWidget(WebViewer(pdf_path, self.opened_files[file_path]["page"]))
+
+    def _create_office_editor(self, parent):
+        editor = QWebEngineView(parent)
+
+        editor.load(
+            QUrl("https://zetaoffice.net/demos/web-office/")
+        )
+
+        return editor
 
 
 
