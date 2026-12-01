@@ -1,4 +1,5 @@
 from ui.viewers.web_viewer import WebViewer
+from ui.editors.markdown_editor import MarkdownEditor
 
 from pathlib import Path
 
@@ -12,11 +13,9 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QTreeView,
     QFileSystemModel,
-    QPlainTextEdit,
     QTabWidget,
     QMessageBox,
     QStackedWidget,
-    QTextBrowser,
 )
 
 from PySide6.QtGui import (
@@ -283,54 +282,16 @@ class MainWindow(QMainWindow):
 
     def _set_markdown_mode(self, file_path):
         # просмотр текста
-        file_view_page = QWidget()
+        file_view_page = MarkdownEditor(file_path, self.right_panel_tab_widget)
         self.right_panel_tab_widget.addTab(file_view_page, file_path.stem)
 
-        file_view_layout = QVBoxLayout()
-        file_view_page.setLayout(file_view_layout)
-
-        file_view_layout.setContentsMargins(0, 0, 0, 0)
-        file_view_layout.setSpacing(0)
-
-        mode_change = QWidget()
-        mode_change_layout = QHBoxLayout()
-        mode_change.setLayout(mode_change_layout)
-
-        edit_button = QPushButton("Режим редактирования")
-        view_button = QPushButton("Режим просмотра")
-
-        mode_change_layout.addWidget(edit_button)
-        mode_change_layout.addWidget(view_button)
-
-        text = QStackedWidget()
-
-        text_edit_mode = QPlainTextEdit()
-        text_edit_mode.setReadOnly(False)
-        text_edit_mode.setPlainText(file_path.read_text(encoding="utf-8"))
-
-        text_view_mode = QTextBrowser()
-        text_view_mode.setMarkdown(text_edit_mode.toPlainText())
-
-        text.addWidget(text_view_mode)
-        text.addWidget(text_edit_mode)
-        text.setCurrentWidget(text_edit_mode)
 
         self.right_panel_tab_widget.setCurrentWidget(file_view_page)
         self.right_panel_tab_widget.setStyleSheet("background-color: white")
-        self.opened_files[file_path] = {"page": file_view_page, "type": "markdown", "editor": text_edit_mode,
+        self.opened_files[file_path] = {"page": file_view_page, "type": "markdown", "editor": file_view_page.editor,
                                         "modified": False, "temp_dir": None, "process": None}
 
-        text_edit_mode.textChanged.connect(self._mark_file_modified)
-
-        file_view_layout.addWidget(mode_change, 1)
-        file_view_layout.addWidget(text, 24)
-
-        edit_button.clicked.connect(lambda: text.setCurrentWidget(text_edit_mode))
-        view_button.clicked.connect(lambda: self._show_markdown_preview(text_edit_mode, text_view_mode, text))
-
-    def _show_markdown_preview(self, editor, viewer, text_widget):
-        viewer.setMarkdown(editor.toPlainText())
-        text_widget.setCurrentWidget(viewer)
+        file_view_page.editor.textChanged.connect(self._mark_file_modified)
 
     def _set_pdf_mode(self, file_path):
         file_view_page = QWidget()
